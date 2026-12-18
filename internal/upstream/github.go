@@ -5,7 +5,10 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 )
+
+var apiClient = &http.Client{Timeout: 10 * time.Second}
 
 func parseGitHubURL(src string) (owner, repo string, ok bool) {
 	src = strings.TrimSuffix(src, ".git")
@@ -28,7 +31,7 @@ func GitHubLatest(owner, repo string) (string, error) {
 	}
 	req.Header.Set("Accept", "application/vnd.github+json")
 
-	resp, err := http.DefaultClient.Do(req)
+	resp, err := apiClient.Do(req)
 	if err != nil {
 		return "", err
 	}

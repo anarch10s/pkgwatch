@@ -25,7 +25,7 @@ func GitLabLatest(project string) (string, error) {
 	encoded := url.PathEscape(project)
 	apiURL := fmt.Sprintf("https://gitlab.com/api/v4/projects/%s/releases", encoded)
 
-	resp, err := http.Get(apiURL)
+	resp, err := apiClient.Get(apiURL)
 	if err != nil {
 		return "", err
 	}
