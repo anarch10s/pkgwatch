@@ -1,6 +1,7 @@
 package cmd
 
 import (
+	"errors"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -29,7 +30,9 @@ func Run(args []string) error {
 		}
 		for _, e := range entries {
 			if e.IsDir() {
-				dirs = append(dirs, e.Name())
+				if info, err := os.Stat(filepath.Join(e.Name(), "PKGBUILD")); err == nil && info.Mode().IsRegular() {
+					dirs = append(dirs, e.Name())
+				}
 			}
 		}
 		if _, err := os.Stat("PKGBUILD"); err == nil {
@@ -37,25 +40,43 @@ func Run(args []string) error {
 		}
 	}
 
+	if len(dirs) == 0 {
+		return errors.New("no PKGBUILDs found")
+	}
+
+	results, err := check(dirs, upstream.LatestVersion)
+	if jsonMode {
+		output.PrintJSON(results)
+	} else {
+		output.Print(results)
+	}
+
+	return err
+}
+
+func check(dirs []string, lookup func([]string) (string, error)) ([]output.Result, error) {
 	var results []output.Result
+	var failures []error
 
 	for _, dir := range dirs {
-		path := filepath.Join(dir, "PKGBUILD")
-		if _, err := os.Stat(path); os.IsNotExist(err) {
-			path = dir
-			if _, err := os.Stat(path); os.IsNotExist(err) {
-				continue
-			}
+		path := dir
+		if info, err := os.Stat(dir); err == nil && info.IsDir() {
+			path = filepath.Join(dir, "PKGBUILD")
 		}
 
 		pkg, err := pkgbuild.Parse(path)
 		if err != nil {
-			fmt.Fprintf(os.Stderr, "parse %s: %v\n", path, err)
+			failures = append(failures, fmt.Errorf("parse %s: %w", path, err))
 			continue
 		}
 
-		latest, err := upstream.LatestVersion(pkg.Source)
-		if err != nil || latest == "" {
+		latest, err := lookup(pkg.Source)
+		if err != nil {
+			failures = append(failures, fmt.Errorf("check %s: %w", path, err))
+			continue
+		}
+		if latest == "" {
+			failures = append(failures, fmt.Errorf("check %s: no supported upstream release found", path))
 			continue
 		}
 
@@ -68,11 +89,5 @@ func Run(args []string) error {
 		}
 	}
 
-	if jsonMode {
-		output.PrintJSON(results)
-	} else {
-		output.Print(results)
-	}
-
-	return nil
+	return results, errors.Join(failures...)
 }
